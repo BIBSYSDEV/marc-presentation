@@ -10,8 +10,10 @@ Metadata:
       - Label:
           default: Git Settings
         Parameters:
+          - GitHubOwner
           - GitHubRepo
           - GitHubBranch
+          - GitHubConnectionArn
       - Label:
           default: Pipeline approval
         Parameters:
@@ -32,6 +34,8 @@ Metadata:
         default: Git Repo
       GitHubBranch:
         default: Git Branch
+      GitHubConnectionArn:
+        default: SSM parameter with CodeConnections (GitHub App) connection ARN
       PipelineApprovalAction:
         default: Approval action
       PipelineApprovalEmail:
@@ -46,13 +50,12 @@ Metadata:
         default: Sub domain name with trailing .
 
 Parameters:
-  GitHubOAuthToken:
-    Description: OAuth token used by AWS CodePipeline to connect to GitHub
-    NoEcho: true
-    Type: String
-    Default: '{{resolve:secretsmanager:githubtoken:SecretString}}'
+  GitHubConnectionArn:
+    Description: SSM parameter holding the ARN of the CodeConnections (GitHub App) connection used by CodePipeline to read the repo
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: github-connection
   GitHubOwner:
-    Description: GitHub username owning the repo
+    Description: GitHub organization owning the repo
     Type: String
     Default: BIBSYSDEV
   GitHubRepo:
@@ -230,6 +233,11 @@ Resources:
                   - codebuild:StartBuild
                 Resource:
                   - !GetAtt CodeBuildProject.Arn
+              - Effect: Allow
+                Action:
+                  - codestar-connections:UseConnection
+                  - codeconnections:UseConnection
+                Resource: !Ref GitHubConnectionArn
               - !If
                 - IsPipelineApprovalActionCondition
                 - Effect: 'Allow'
@@ -286,6 +294,8 @@ Resources:
                   - cloudwatch:*
                   - codebuild:*
                   - codepipeline:*
+                  - codestar-connections:PassConnection
+                  - codeconnections:PassConnection
                   - ec2:*
                   - ecs:*
                   - elasticfilesystem:*
@@ -401,15 +411,14 @@ Resources:
             - Name: Source
               ActionTypeId:
                 Category: Source
-                Owner: ThirdParty
+                Owner: AWS
                 Version: '1'
-                Provider: GitHub
+                Provider: CodeStarSourceConnection
               Configuration:
-                Owner: !Ref GitHubOwner
-                OAuthToken: !Ref GitHubOAuthToken
-                Repo: !Ref GitHubRepo
-                Branch: !Ref GitHubBranch
-                PollForSourceChanges: false
+                ConnectionArn: !Ref GitHubConnectionArn
+                FullRepositoryId: !Sub '${GitHubOwner}/${GitHubRepo}'
+                BranchName: !Ref GitHubBranch
+                DetectChanges: true
               OutputArtifacts: [Name: SourceArtifacts]
               Namespace: SourceVariables
               RunOrder: 1
